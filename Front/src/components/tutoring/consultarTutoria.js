@@ -2,10 +2,25 @@ document.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('tutoriasContainer');
   const emptyMessage = document.getElementById('emptyMessage');
 
+
+
+  const getUsuarioId = () => {
+    try {
+      const raw = localStorage.getItem('usuario');
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return obj.id || obj.userId || obj._id || null;
+    } catch {
+      return null;
+    }
+  };
+
   async function fetchTutoriasAndSchedules() {
     try {
+      const usuarioId = getUsuarioId();
+
       const [tRes, sRes] = await Promise.all([
-        fetch('/tutorias?mine=1', { credentials: 'include', headers: { 'Accept': 'application/json' } }),
+        fetch('/tutorias', { credentials: 'include', headers: { 'Accept': 'application/json' } }),
         fetch('/horarios', { credentials: 'include', headers: { 'Accept': 'application/json' } })
       ]);
 
@@ -13,20 +28,38 @@ document.addEventListener('DOMContentLoaded', () => {
 
       let schedules = [];
       if (sRes && sRes.ok) {
-        try { schedules = await sRes.json(); } catch (e) {}
+        try { schedules = await sRes.json(); } catch (e) { schedules = []; }
       }
 
-      const tutorias = await tRes.json();
-      renderTutorias(tutorias, schedules);
+      const allTutorias = await tRes.json();
+
+      // Si no hay usuario (no sesión), mostramos vacío
+      if (!usuarioId) {
+        return showEmpty('No hay sesión activa');
+      }
+
+      // Filtrar tutorías creadas por el tutor
+      const tutoriasCreadas = (Array.isArray(allTutorias) ? allTutorias : []).filter(t => {
+        const cid = t.creadorId || t.creador || t.userId;
+        return String(cid) === String(usuarioId);
+      });
+
+      renderTutorias(tutoriasCreadas, schedules);
     } catch (error) {
       showEmpty('No se pudo conectar con el servidor');
     }
   }
 
   function showEmpty(message) {
-    container.innerHTML = '';
-    emptyMessage.classList.remove('d-none');
-    emptyMessage.textContent = message || 'No hay tutorías registradas aún.';
+    if (container) container.innerHTML = '';
+    if (emptyMessage) {
+      emptyMessage.classList.remove('d-none');
+      emptyMessage.textContent = message || 'No hay tutorías registradas aún.';
+    }
+  }
+
+  function hideEmpty() {
+    if (emptyMessage) emptyMessage.classList.add('d-none');
   }
 
   function formatCupo(t) {
@@ -36,7 +69,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function buildSchedulesMap(schedules) {
     const map = new Map();
-    schedules.forEach(s => {
+    (schedules || []).forEach(s => {
       const id = s.id || s._id || s.horarioId || s.idHorario;
       if (id) map.set(String(id), s);
     });
@@ -64,11 +97,25 @@ document.addEventListener('DOMContentLoaded', () => {
     return null;
   }
 
-  function renderTutorias(tutorias, schedules) {
-    container.innerHTML = '';
-    if (!Array.isArray(tutorias) || tutorias.length === 0) return emptyMessage.classList.remove('d-none');
+  function timeDisplay(hhmm) {
+    if (!hhmm) return '';
+    const [hh, mm] = String(hhmm).split(':').map(Number);
+    if (Number.isNaN(hh) || Number.isNaN(mm)) return hhmm;
+    const ampm = hh >= 12 ? 'PM' : 'AM';
+    const h12 = ((hh + 11) % 12) + 1;
+    return `${h12}:${String(mm).padStart(2, '0')} ${ampm}`;
+  }
 
-    emptyMessage.classList.add('d-none');
+  function renderTutorias(tutorias, schedules) {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!Array.isArray(tutorias) || tutorias.length === 0) {
+      // mostrar mensaje vacío
+      if (emptyMessage) emptyMessage.classList.remove('d-none');
+      return;
+    }
+
+    hideEmpty();
     const schedulesMap = buildSchedulesMap(schedules);
 
     tutorias.forEach((tutoria, idx) => {
@@ -92,21 +139,55 @@ document.addEventListener('DOMContentLoaded', () => {
       const cupos = document.createElement('p');
       cupos.className = 'mb-2';
       const displayCupo = formatCupo(tutoria.cupo ?? tutoria.cupos);
-      cupos.innerHTML = `<strong>Cupos:</strong> ${displayCupo}`;
+      const inscritos = Array.isArray(tutoria.estudiantesInscritos) ? tutoria.estudiantesInscritos.length : 0;
+      cupos.innerHTML = `<strong>Cupos:</strong> ${inscritos} / ${displayCupo}`;
+
+      // Botones de acción para modificar y eliminar
+      const actionsDiv = document.createElement('div');
+      actionsDiv.className = 'd-flex gap-2 mt-3';
+
+      const editBtn = document.createElement('button');
+      editBtn.className = 'btn btn-primary btn-sm';
+      editBtn.textContent = 'Modificar';
+      editBtn.addEventListener('click', () => redirectToCreateTutoria(tutoria));
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.className = 'btn btn-danger btn-sm';
+      deleteBtn.textContent = 'Eliminar';
+      deleteBtn.addEventListener('click', () => confirmDelete(tutoria));
+
+      actionsDiv.appendChild(editBtn);
+      actionsDiv.appendChild(deleteBtn);
 
       const horariosList = document.createElement('ul');
       horariosList.className = 'list-unstyled mb-0';
 
       if (tutoria.horarioId) {
         const horario = schedulesMap.get(String(tutoria.horarioId));
-        const data = extractHorarioData(horario);
-        const li = document.createElement('li');
-        if (data) {
-          li.textContent = `Horario: ${data.day || '—'} • ${data.start || '—'} — ${data.end || '—'}`;
+        if (horario && Array.isArray(horario.slots)) {
+          const byDay = {};
+          horario.slots.forEach(s => {
+            const day = s.day || s.dia || 'Sin día';
+            if (!byDay[day]) byDay[day] = [];
+            byDay[day].push(s);
+          });
+          Object.keys(byDay).forEach(day => {
+            const ranges = byDay[day].map(s => `${timeDisplay(s.horaInicio || s.start || '')} - ${timeDisplay(s.horaFin || s.end || '')}`).join(', ');
+            const row = document.createElement('li');
+            row.className = 'value';
+            row.textContent = `${day}: ${ranges}`;
+            horariosList.appendChild(row);
+          });
         } else {
-          li.textContent = `Horario Id: ${tutoria.horarioId}`;
+          const data = extractHorarioData(horario);
+          const li = document.createElement('li');
+          if (data) {
+            li.textContent = `Horario: ${data.day || '—'} • ${data.start || '—'} — ${data.end || '—'}`;
+          } else {
+            li.textContent = 'No hay horarios registrados';
+          }
+          horariosList.appendChild(li);
         }
-        horariosList.appendChild(li);
       } else if (Array.isArray(tutoria.horarios)) {
         tutoria.horarios.forEach(h => {
           const data = extractHorarioData(h);
@@ -128,18 +209,55 @@ document.addEventListener('DOMContentLoaded', () => {
         const created = document.createElement('p');
         created.className = 'text-muted small mt-3 mb-0';
         const d = new Date(tutoria.createdAt);
-        created.textContent = `Creada: ${isNaN(d.getTime()) ? tutoria.createdAt : d.toLocaleString()}`;
+        created.textContent = `Creada: ${isNaN(d.getTime()) ? tutoria.createdAt : d.toLocaleDateString()}`;
         cardBody.appendChild(created);
       }
 
       cardBody.appendChild(title);
       cardBody.appendChild(desc);
       cardBody.appendChild(cupos);
+      cardBody.appendChild(actionsDiv);
       cardBody.appendChild(horariosList);
       card.appendChild(cardBody);
       col.appendChild(card);
       container.appendChild(col);
     });
+  }
+
+  // Función para redirigir a crear tutoría con datos de edición
+  function redirectToCreateTutoria(tutoria) {
+    // Guardar datos de la tutoría en localStorage para edición
+    localStorage.setItem('editTutoria', JSON.stringify(tutoria));
+    // Redirigir a la página de crear tutoría
+    window.location.href = 'crearTutoria.html';
+  }
+
+  // Función para confirmar eliminación
+  function confirmDelete(tutoria) {
+    if (confirm(`¿Estás seguro de que quieres eliminar la tutoría "${tutoria.titulo}"? Esta acción no se puede deshacer.`)) {
+      deleteTutoria(tutoria.id);
+    }
+  }
+
+  // Función para eliminar tutoría
+  async function deleteTutoria(id) {
+    try {
+      const response = await fetch(`/tutorias/${id}`, {
+        method: 'DELETE',
+        credentials: 'include'
+      });
+
+      if (response.ok) {
+        alert('Tutoría eliminada exitosamente');
+        fetchTutoriasAndSchedules(); // Recargar lista
+      } else {
+        const error = await response.json();
+        alert(`Error: ${error.error || 'Error desconocido'}`);
+      }
+    } catch (err) {
+      console.error('Error deleting tutoria:', err);
+      alert('Error al eliminar la tutoría');
+    }
   }
 
   fetchTutoriasAndSchedules();

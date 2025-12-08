@@ -160,7 +160,6 @@ class ScheduleRepository {
     }
 
     if (!Array.isArray(all)) {
-      console.warn('[ScheduleRepository.findByTutorAndSlots] storage content malformed, expected array but got:', typeof all);
       return null;
     }
 
@@ -169,6 +168,27 @@ class ScheduleRepository {
       String(e.tutorId || e.userId) === String(tutorId) &&
       this._slotsKey(e.slots) === key
     ) || null;
+  }
+
+  // delete atómico por id
+  async delete(id) {
+    if (!id) throw new Error('id required for delete');
+
+    await this._lock();
+    try {
+      const all = this._readAllSyncSafe();
+      const idx = (all || []).findIndex(x => String(x.id) === String(id));
+      if (idx < 0) {
+        console.log('[ScheduleRepository.delete] id not found', id);
+        return false; // no encontrado
+      }
+      all.splice(idx, 1);
+      this._writeAllAtomicSync(all);
+      console.log('[ScheduleRepository.delete] deleted id', id);
+      return true;
+    } finally {
+      this._unlock();
+    }
   }
 }
 

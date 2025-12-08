@@ -4,8 +4,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const inicio = document.getElementById('horaInicio');
   const fin = document.getElementById('horaFin');
 
-  const MAX_MINUTES = 120;
-  const MIN_MINUTES = 20;
+  const ALLOWED_DURATIONS = [50, 100, 110];
 
   const log = (...args) => console.log('[crearHorario]', ...args);
 
@@ -38,8 +37,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (e <= s) return { ok: false, msg: 'La hora de fin debe ser posterior a la hora de inicio.' };
     const diff = e - s;
-    if (diff < MIN_MINUTES) return { ok: false, msg: `La duración mínima es ${MIN_MINUTES} minutos.` };
-    if (diff > MAX_MINUTES) return { ok: false, msg: 'La diferencia entre inicio y fin no puede ser mayor a 2 horas.' };
+    if (!ALLOWED_DURATIONS.includes(diff)) return { ok: false, msg: 'La duración debe ser exactamente 50, 100 o 110 minutos.' };
     return { ok: true, duration: diff };
   }
 
@@ -60,6 +58,30 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       log('error checking duplicates', err);
       return false;
+    }
+  }
+
+  // Check if in edit mode
+  const urlParams = new URLSearchParams(window.location.search);
+  const isEditMode = urlParams.get('edit') === 'true';
+  const editId = urlParams.get('id');
+  let originalSlot = null;
+
+  if (isEditMode && editId) {
+    // Pre-fill form with edit data
+    dia.value = urlParams.get('day') || '';
+    inicio.value = urlParams.get('horaInicio') || '';
+    fin.value = urlParams.get('horaFin') || '';
+    originalSlot = { day: dia.value, horaInicio: inicio.value, horaFin: fin.value };
+
+    // Change button text and title
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) {
+      submitBtn.textContent = 'Actualizar Horario';
+    }
+    const h1 = document.querySelector('h1');
+    if (h1) {
+      h1.textContent = 'Editar Horario';
     }
   }
 
@@ -104,18 +126,40 @@ document.addEventListener('DOMContentLoaded', () => {
     log('payload base', payloadBase);
     showFormMessage('Validando horario...', 'info');
 
-    // Verificar si ya existe un horario idéntico
-    if (await horarioDuplicado(slot, tutorId)) {
+    // For edit mode, skip duplicate check if slot hasn't changed
+    let isDuplicate = false;
+    if (isEditMode && originalSlot &&
+        originalSlot.day === slot.day &&
+        originalSlot.horaInicio === slot.horaInicio &&
+        originalSlot.horaFin === slot.horaFin) {
+      isDuplicate = false; // Allow saving same slot
+    } else {
+      isDuplicate = await horarioDuplicado(slot, tutorId);
+    }
+
+    if (isDuplicate) {
       showFormMessage('Ya existe un horario idéntico. No se puede duplicar.', 'error');
       return;
     }
 
     try {
-      const previewRes = await fetch('/horarios', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payloadBase)
-      });
+      let previewRes;
+      if (isEditMode) {
+        // For edit, use PUT to update
+        previewRes = await fetch(`/horarios/${editId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payloadBase)
+        });
+      } else {
+        // For create, use POST
+        previewRes = await fetch('/horarios', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payloadBase)
+        });
+      }
+
       const previewJson = await previewRes.json().catch(() => ({}));
       log('preview response', previewRes.status, previewJson);
 
@@ -125,24 +169,88 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      const payloadCreate = { ...payloadBase, confirm: 'yes' };
-      showFormMessage('Creando horario...', 'info');
-      const createRes = await fetch('/horarios', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payloadCreate)
-      });
-      const createJson = await createRes.json().catch(() => ({}));
-      log('create response', createRes.status, createJson);
+      if (previewJson.message === "Confirma para continuar") {
+        showFormMessage(previewJson.message, 'info');
 
-      if (createRes.ok || createRes.status === 201) {
-        showFormMessage('Horario creado correctamente', 'success');
-        setTimeout(() => { window.location.href = '/gestion.html'; }, 900);
-        return;
+        // Mostrar botones de confirmación
+        const confirmBox = document.getElementById("confirmMessage");
+        confirmBox.innerHTML = "";
+
+        const confirmYesBtn = document.createElement("button");
+        confirmYesBtn.textContent = isEditMode ? "Sí, actualizar el horario" : "Sí, crear el horario";
+        confirmYesBtn.className = "btn btn-success btn-sm me-2";
+
+        const confirmNoBtn = document.createElement("button");
+        confirmNoBtn.textContent = isEditMode ? "No, descartar la actualización" : "No, descartar la creación";
+        confirmNoBtn.className = "btn btn-danger btn-sm";
+
+        confirmBox.appendChild(confirmYesBtn);
+        confirmBox.appendChild(confirmNoBtn);
+
+        // Si el usuario confirma
+        confirmYesBtn.addEventListener("click", async () => {
+          const confirmPayload = { ...payloadBase, confirm: "yes" };
+          let res2;
+          if (isEditMode) {
+            res2 = await fetch(`/horarios/${editId}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(confirmPayload)
+            });
+          } else {
+            res2 = await fetch('/horarios', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(confirmPayload)
+            });
+          }
+
+          let data2 = {};
+          try {
+            data2 = await res2.json();
+          } catch (e) {
+            // Si no hay body JSON, seguimos con objeto vacío
+          }
+
+          if (res2.ok || res2.status === 201) {
+            showFormMessage(data2.message || (isEditMode ? "Horario actualizado correctamente" : "Horario creado correctamente"), 'success');
+            setTimeout(() => { window.location.href = '/consultarHorario.html'; }, 900);
+          } else {
+            showFormMessage(data2.message || `Error ${res2.status}`, 'error');
+          }
+        });
+
+        // Si el usuario cancela
+        confirmNoBtn.addEventListener("click", async () => {
+          const confirmPayload = { ...payloadBase, confirm: "no" };
+          let res2;
+          if (isEditMode) {
+            res2 = await fetch(`/horarios/${editId}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(confirmPayload)
+            });
+          } else {
+            res2 = await fetch('/horarios', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(confirmPayload)
+            });
+          }
+
+          let data2 = {};
+          try {
+            data2 = await res2.json();
+          } catch (e) {}
+
+          showFormMessage(data2.message || (isEditMode ? "Horario no actualizado" : "Horario no creado"), 'warning');
+          setTimeout(() => { window.location.href = '/consultarHorario.html'; }, 900);
+        });
+
+      } else {
+        showFormMessage(previewJson.message, 'secondary');
       }
 
-      const errMsg = createJson?.error || createJson?.message || `Error ${createRes.status}`;
-      showFormMessage(errMsg, 'error');
     } catch (err) {
       log('network error', err);
       showFormMessage('Error de red creando el horario', 'error');
@@ -156,9 +264,10 @@ document.addEventListener('DOMContentLoaded', () => {
     opts.forEach(opt => {
       if (!opt.value) return;
       const v = timeToMinutes(opt.value);
-      opt.disabled = !(v > s && (v - s) <= MAX_MINUTES);
+      opt.disabled = !(v > s && ALLOWED_DURATIONS.includes(v - s));
     });
-    if (timeToMinutes(fin.value) <= s || (timeToMinutes(fin.value) - s) > MAX_MINUTES) {
+    const currentFin = timeToMinutes(fin.value);
+    if (currentFin <= s || !ALLOWED_DURATIONS.includes(currentFin - s)) {
       fin.value = '';
     }
   });
