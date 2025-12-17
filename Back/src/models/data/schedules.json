@@ -125,7 +125,7 @@
       {
         "day": "Viernes",
         "horaInicio": "13:00",
-        "horaFin": "14:30"
+        "horaFin": "14:40"
       }
     ],
     "createdAt": "2025-11-14T10:05:00.000Z",
@@ -137,7 +137,7 @@
       {
         "day": "Lunes",
         "horaInicio": "08:00",
-        "horaFin": "09:30"
+        "horaFin": "09:40"
       }
     ],
     "createdAt": "2025-11-14T10:10:00.000Z",
@@ -149,7 +149,7 @@
       {
         "day": "Miércoles",
         "horaInicio": "16:00",
-        "horaFin": "17:30"
+        "horaFin": "17:40"
       }
     ],
     "createdAt": "2025-11-14T10:15:00.000Z",
@@ -161,7 +161,7 @@
       {
         "day": "Sábado",
         "horaInicio": "09:00",
-        "horaFin": "10:30"
+        "horaFin": "10:40"
       }
     ],
     "createdAt": "2025-11-14T10:20:00.000Z",
@@ -173,7 +173,7 @@
       {
         "day": "Domingo",
         "horaInicio": "14:00",
-        "horaFin": "15:30"
+        "horaFin": "15:40"
       }
     ],
     "createdAt": "2025-11-14T10:25:00.000Z",
@@ -185,7 +185,7 @@
       {
         "day": "Lunes",
         "horaInicio": "11:00",
-        "horaFin": "12:50"
+        "horaFin": "12:40"
       }
     ],
     "createdAt": "2025-11-18T02:57:23.596Z",

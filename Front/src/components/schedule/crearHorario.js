@@ -214,7 +214,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
           if (res2.ok || res2.status === 201) {
             showFormMessage(data2.message || (isEditMode ? "Horario actualizado correctamente" : "Horario creado correctamente"), 'success');
-            setTimeout(() => { window.location.href = '/consultarHorario.html'; }, 900);
+            setTimeout(() => { window.location.href = '/gestion.html'; }, 900);
           } else {
             showFormMessage(data2.message || `Error ${res2.status}`, 'error');
           }
@@ -244,7 +244,7 @@ document.addEventListener('DOMContentLoaded', () => {
           } catch (e) {}
 
           showFormMessage(data2.message || (isEditMode ? "Horario no actualizado" : "Horario no creado"), 'warning');
-          setTimeout(() => { window.location.href = '/consultarHorario.html'; }, 900);
+          setTimeout(() => { window.location.href = '/gestion.html'; }, 900);
         });
 
       } else {
